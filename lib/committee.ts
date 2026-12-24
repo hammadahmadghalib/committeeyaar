@@ -1,7 +1,7 @@
 // CommitteeYaar — data model, seed demo data aur hisaab helpers.
-// MVP mein data browser ke localStorage mein rehta hai.
-// Next phase mein yehi shapes Neon Postgres tables ban jayengi:
-// committees, members, payments (+ organizer account / subscription).
+// Cloud phase: asal data Neon Postgres mein hai (users/committees/members/
+// payments), API yehi AppData shape client ko deti hai. seedData() signup par
+// demo committees banane ke kaam aata hai (lib/server.ts).
 
 export type Member = {
   id: string;
@@ -36,7 +36,6 @@ export type AppData = {
   payments: Payment[];
 };
 
-export const STORAGE_KEY = "committeeyaar-data-v1";
 export const DEMO_WHATSAPP = "923359635567";
 
 export function uid(): string {
@@ -258,26 +257,6 @@ export function seedData(now = new Date()): AppData {
   });
 
   return { version: 1, committees: [committee1, committee2], payments };
-}
-
-export function loadData(): AppData {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return seedData();
-    const parsed = JSON.parse(raw) as AppData;
-    if (!parsed || !Array.isArray(parsed.committees) || !Array.isArray(parsed.payments)) return seedData();
-    return parsed;
-  } catch {
-    return seedData();
-  }
-}
-
-export function saveData(data: AppData): void {
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-  } catch {
-    // storage full / private mode — demo phir bhi chalta rahe
-  }
 }
 
 export function isValidAppData(value: unknown): value is AppData {
