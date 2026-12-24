@@ -3,11 +3,41 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AppData, Committee, Member, Payment,
-  baariMember, collectedInMonth, currentMonthIndex, formatRs, isActive,
-  isValidAppData, loadData, memberById, monthLabel, monthShort,
+  baariMember, collectedInMonth, currentMonthIndex, demoWaLink, formatRs, isActive,
+  isValidAppData, memberById, monthLabel, monthShort,
   monthlySummaryText, paidAmount, payStatus, payoutAmount, prettyDate,
-  reminderText, saveData, seedData, thisMonthKey, todayKey, uid, waLink,
+  reminderText, thisMonthKey, todayKey, uid, waLink,
 } from "@/lib/committee";
+
+type UserInfo = {
+  id: string; name: string; phone: string;
+  trialEndsAt: string; subscriptionEndsAt: string | null; accessEndsAt: string;
+  status: "blocked" | "paid" | "trial" | "expired";
+  canWrite: boolean; daysRemaining: number; blocked: boolean;
+};
+
+type Phase = "loading" | "setup" | "auth" | "blocked" | "ready";
+
+async function api(path: string, opts?: RequestInit) {
+  const res = await fetch(path, {
+    headers: { "Content-Type": "application/json" },
+    ...opts,
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(body.error || "Kuch masla ho gaya. Dobara try karein.") as Error & {
+      status?: number; setup?: boolean; blocked?: boolean;
+    };
+    err.status = res.status;
+    err.setup = Boolean(body.setup);
+    err.blocked = Boolean(body.blocked);
+    throw err;
+  }
+  return body;
+}
+
+const RENEW_TEXT =
+  "Rs. 499 Easypaisa/JazzCash par bhejein, screenshot WhatsApp 0335-9635567 par bhejein, 30 din renew ho jayega.";
 
 type View = { type: "home" } | { type: "committee"; id: string };
 type Modal =
@@ -16,6 +46,7 @@ type Modal =
   | { type: "member"; committeeId: string; memberId?: string }
   | { type: "payment"; committeeId: string; memberId: string; monthIndex: number }
   | { type: "history"; committeeId: string; memberId: string }
+  | { type: "password" }
   | null;
 
 function initials(name: string): string {
@@ -49,15 +80,32 @@ function ModalShell({ title, sub, onClose, children }: {
 }
 
 export default function CommitteeApp() {
+  const [phase, setPhase] = useState<Phase>("loading");
+  const [user, setUser] = useState<UserInfo | null>(null);
   const [data, setData] = useState<AppData | null>(null);
   const [view, setView] = useState<View>({ type: "home" });
   const [modal, setModal] = useState<Modal>(null);
   const [toast, setToast] = useState("");
   const [selectedMonth, setSelectedMonth] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
   const importRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => { setData(loadData()); }, []);
-  useEffect(() => { if (data) saveData(data); }, [data]);
+  const applySession = (body: { user: UserInfo; data: AppData }) => {
+    setUser(body.user);
+    setData(body.data);
+    setPhase("ready");
+  };
+
+  useEffect(() => {
+    api("/api/data")
+      .then(applySession)
+      .catch((err: Error & { status?: number; setup?: boolean; blocked?: boolean }) => {
+        if (err.setup) setPhase("setup");
+        else if (err.blocked) setPhase("blocked");
+        else setPhase("auth");
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(""), 3200);
@@ -95,15 +143,84 @@ export default function CommitteeApp() {
     return { collected, expected, pendingAmount, pendingMembers, nextPayout };
   }, [data]);
 
-  if (!data || !dashboard) {
+  const canWriteNow = Boolean(user?.canWrite);
+  const guardWrite = (): boolean => {
+    if (canWriteNow) return true;
+    setToast(`Trial/package khatam hai — nayi entry band hai. ${RENEW_TEXT}`);
+    return false;
+  };
+  const openModal = (m: Modal) => {
+    if (m && m.type !== "history" && m.type !== "password" && !guardWrite()) return;
+    setModal(m);
+  };
+
+  /** API mutation chalayein, fresh data lagayein, error toast mein dikhayein. */
+  const mutate = async (
+    fn: () => Promise<{ data: AppData; id?: string }>,
+    successMsg?: string
+  ): Promise<{ data: AppData; id?: string } | null> => {
+    if (busy) return null;
+    setBusy(true);
+    try {
+      const result = await fn();
+      setData(result.data);
+      if (successMsg) setToast(successMsg);
+      return result;
+    } catch (err) {
+      setToast(err instanceof Error ? err.message : "Kuch masla ho gaya. Dobara try karein.");
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const logout = async () => {
+    await api("/api/auth/logout", { method: "POST" }).catch(() => null);
+    setUser(null);
+    setData(null);
+    setView({ type: "home" });
+    setModal(null);
+    setPhase("auth");
+  };
+
+  if (phase === "loading") {
     return (
       <main className="app-shell"><div className="wrap">
         <div className="empty"><h3>CommitteeYaar load ho raha hai…</h3><p>Ek second, hisaab khul raha hai.</p></div>
       </div></main>
     );
   }
+  if (phase === "setup") {
+    return (
+      <main className="app-shell"><div className="wrap">
+        <div className="empty auth-card">
+          <h3>App abhi setup ho rahi hai</h3>
+          <p>Accounts wala system lag raha hai — aap ka hisaab cloud mein safe rahega aur kisi bhi phone se login ho sakega. Thori dair mein dobara try karein.</p>
+          <a className="btn btn-wa" style={{ marginTop: 18 }} href={demoWaLink()} target="_blank" rel="noopener noreferrer">
+            WhatsApp par DEMO mangein
+          </a>
+        </div>
+      </div></main>
+    );
+  }
+  if (phase === "blocked") {
+    return (
+      <main className="app-shell"><div className="wrap">
+        <div className="empty auth-card">
+          <h3>Account band hai</h3>
+          <p>Madad ke liye WhatsApp 0335-9635567 par message karein.</p>
+          <div style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap", marginTop: 18 }}>
+            <a className="btn btn-wa" href={waLink("0335-9635567", "Assalam o Alaikum! Mera CommitteeYaar account band hai, madad chahiye.")} target="_blank" rel="noopener noreferrer">WhatsApp Karein</a>
+            <button className="btn btn-ghost" onClick={logout}>Logout</button>
+          </div>
+        </div>
+      </div></main>
+    );
+  }
+  if (phase === "auth" || !data || !dashboard || !user) {
+    return <AuthScreen onDone={applySession} />;
+  }
 
-  const update = (fn: (d: AppData) => AppData) => setData((d) => (d ? fn(d) : d));
   const hasDemo = data.committees.some((c) => c.isDemo);
 
   const exportBackup = () => {
@@ -118,37 +235,37 @@ export default function CommitteeApp() {
   };
 
   const importBackup = async (file: File) => {
+    if (!guardWrite()) return;
     try {
       const parsed: unknown = JSON.parse(await file.text());
       if (!isValidAppData(parsed)) { setToast("Ye file CommitteeYaar backup nahi lagti."); return; }
       if (!window.confirm("Backup load karne se maujooda hisaab is file walay hisaab se badal jayega. Theek hai?")) return;
-      setData({ version: 1, committees: parsed.committees, payments: parsed.payments });
-      setView({ type: "home" });
-      setToast("Backup load ho gaya. Hisaab wapas aa gaya.");
+      const result = await mutate(
+        () => api("/api/import", { method: "POST", body: JSON.stringify({ data: parsed }) }),
+        "Backup load ho gaya. Hisaab wapas aa gaya."
+      );
+      if (result) setView({ type: "home" });
     } catch {
       setToast("File parhi nahi gayi. Sahi backup file select karein.");
     }
   };
 
-  const deleteDemo = () => {
+  const deleteDemo = async () => {
+    if (!guardWrite()) return;
     if (!window.confirm("Demo committees delete kar dein? Aap ki apni banayi committees nahi urengi.")) return;
-    update((d) => {
-      const demoIds = new Set(d.committees.filter((c) => c.isDemo).map((c) => c.id));
-      return {
-        ...d,
-        committees: d.committees.filter((c) => !c.isDemo),
-        payments: d.payments.filter((p) => !demoIds.has(p.committeeId)),
-      };
-    });
-    setView({ type: "home" });
-    setToast("Demo data delete ho gaya. Ab apni committee banayein.");
+    const result = await mutate(
+      () => api("/api/demo", { method: "POST", body: JSON.stringify({ action: "delete" }) }),
+      "Demo data delete ho gaya. Ab apni committee banayein."
+    );
+    if (result) setView({ type: "home" });
   };
 
-  const resetDemo = () => {
-    if (!window.confirm("Poora hisaab reset karke demo data wapas layein? Maujooda data ur jayega.")) return;
-    setData(seedData());
-    setView({ type: "home" });
-    setToast("Demo data wapas aa gaya.");
+  const seedDemo = async () => {
+    if (!guardWrite()) return;
+    await mutate(
+      () => api("/api/demo", { method: "POST", body: JSON.stringify({ action: "seed" }) }),
+      "Demo committee load ho gayi."
+    );
   };
 
   return (
@@ -158,27 +275,52 @@ export default function CommitteeApp() {
           <>
             <div className="app-top">
               <div>
-                <h1>Assalam o Alaikum!</h1>
-                <p className="sub">Aap ki committees ka hisaab — {monthLabel(thisMonthKey(), 0)}</p>
+                <h1>Assalam o Alaikum, {user.name}!</h1>
+                <p className="sub">Aap ki committees ka hisaab — {monthLabel(thisMonthKey(), 0)} · {user.phone}</p>
               </div>
               <div className="toolbar no-print">
                 <button className="btn btn-ghost btn-sm" onClick={exportBackup}>Backup Download</button>
                 <button className="btn btn-ghost btn-sm" onClick={() => importRef.current?.click()}>Backup Load</button>
+                <button className="btn btn-ghost btn-sm" onClick={() => setModal({ type: "password" })}>Password Badlein</button>
+                <button className="btn btn-ghost btn-sm" onClick={logout}>Logout</button>
                 <input
                   ref={importRef} type="file" accept="application/json,.json" hidden
                   onChange={(e) => { const f = e.target.files?.[0]; if (f) void importBackup(f); e.target.value = ""; }}
                 />
-                <button className="btn btn-primary" onClick={() => setModal({ type: "create" })}>+ Nayi Committee</button>
+                <button className="btn btn-primary" onClick={() => openModal({ type: "create" })}>+ Nayi Committee</button>
               </div>
             </div>
+
+            {!user.canWrite ? (
+              <div className="renew-banner" role="alert">
+                <div>
+                  <strong>Aap ka {user.status === "expired" ? "free trial / package" : "package"} khatam ho gaya hai.</strong>
+                  <p>Hisaab dekh sakte hain, lekin nayi entry band hai. {RENEW_TEXT}</p>
+                </div>
+                <a className="btn btn-wa btn-sm" href={waLink("0335-9635567", "Assalam o Alaikum! Maine CommitteeYaar ke Rs. 499 bhej diye hain, screenshot bhej raha/rahi hoon. Mera number: " + user.phone)} target="_blank" rel="noopener noreferrer">
+                  WhatsApp par Screenshot Bhejein
+                </a>
+              </div>
+            ) : user.daysRemaining <= 3 ? (
+              <div className="trial-banner" role="status">
+                <span>
+                  {user.status === "trial" ? "Free trial" : "Package"} khatam honay mein sirf <strong>{user.daysRemaining} din</strong> baaki hain.
+                  Renew ke liye: {RENEW_TEXT}
+                </span>
+                <a className="btn btn-wa btn-sm" href={waLink("0335-9635567", "Assalam o Alaikum! CommitteeYaar renew karna hai, Rs. 499 bhej raha/rahi hoon. Mera number: " + user.phone)} target="_blank" rel="noopener noreferrer">
+                  Renew Karein
+                </a>
+              </div>
+            ) : (
+              <div className="trial-banner subtle" role="status">
+                <span>{user.status === "trial" ? "Free trial" : "Package"}: <strong>{user.daysRemaining} din</strong> baaki · Hisaab cloud mein safe hai, kisi bhi phone se login karein.</span>
+              </div>
+            )}
 
             {hasDemo && (
               <div className="demo-banner">
                 <span>Ye demo data hai taake aap app chala kar dekh sakein. Apni committee banane se pehle demo delete kar dein.</span>
-                <span style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  <button className="btn btn-ghost btn-sm" onClick={resetDemo}>Demo Reset</button>
-                  <button className="btn btn-primary btn-sm" onClick={deleteDemo}>Demo Delete Karein</button>
-                </span>
+                <button className="btn btn-primary btn-sm" onClick={deleteDemo}>Demo Delete Karein</button>
               </div>
             )}
 
@@ -218,7 +360,7 @@ export default function CommitteeApp() {
 
             <div className="section-title">
               <h2>Meri Committees</h2>
-              <button className="btn btn-soft btn-sm no-print" onClick={() => setModal({ type: "create" })}>+ Nayi banayein</button>
+              <button className="btn btn-soft btn-sm no-print" onClick={() => openModal({ type: "create" })}>+ Nayi banayein</button>
             </div>
 
             {data.committees.length === 0 ? (
@@ -226,8 +368,8 @@ export default function CommitteeApp() {
                 <h3>Abhi koi committee nahi</h3>
                 <p>Apni pehli committee banayein — naam, qist aur members likhein, baari schedule khud ban jayega.</p>
                 <div style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap", marginTop: 18 }}>
-                  <button className="btn btn-primary" onClick={() => setModal({ type: "create" })}>+ Committee Banayein</button>
-                  <button className="btn btn-ghost" onClick={() => { setData(seedData()); setToast("Demo committee load ho gayi."); }}>Demo dekh lein</button>
+                  <button className="btn btn-primary" onClick={() => openModal({ type: "create" })}>+ Committee Banayein</button>
+                  <button className="btn btn-ghost" onClick={seedDemo}>Demo dekh lein</button>
                 </div>
               </div>
             ) : (
@@ -289,8 +431,20 @@ export default function CommitteeApp() {
             selectedMonth={selectedMonth}
             setSelectedMonth={setSelectedMonth}
             onBack={() => setView({ type: "home" })}
-            openModal={setModal}
-            update={update}
+            openModal={openModal}
+            onMoveBaari={async (order) => {
+              if (!guardWrite()) return;
+              await mutate(() => api(`/api/committees/${committee.id}/order`, {
+                method: "PUT", body: JSON.stringify({ order }),
+              }));
+            }}
+            onDeleteMember={async (member) => {
+              if (!guardWrite()) return;
+              await mutate(
+                () => api(`/api/members/${member.id}`, { method: "DELETE" }),
+                `${member.name} committee se nikal gaya/gayi.`
+              );
+            }}
             toast={setToast}
           />
         )}
@@ -306,11 +460,21 @@ export default function CommitteeApp() {
       {modal?.type === "create" && (
         <CreateCommitteeModal
           onClose={() => setModal(null)}
-          onCreate={(c) => {
-            update((d) => ({ ...d, committees: [c, ...d.committees] }));
-            setModal(null);
-            setView({ type: "committee", id: c.id });
-            setToast(`"${c.name}" ban gayi. Baari schedule tayyar hai.`);
+          onCreate={async (c) => {
+            const result = await mutate(
+              () => api("/api/committees", {
+                method: "POST",
+                body: JSON.stringify({
+                  name: c.name, qist: c.qist, startMonth: c.startMonth,
+                  members: c.members.map((m) => ({ name: m.name, phone: m.phone })),
+                }),
+              }),
+              `"${c.name}" ban gayi. Baari schedule tayyar hai.`
+            );
+            if (result) {
+              setModal(null);
+              if (result.id) setView({ type: "committee", id: result.id });
+            }
           }}
         />
       )}
@@ -318,25 +482,27 @@ export default function CommitteeApp() {
         <EditCommitteeModal
           committee={data.committees.find((c) => c.id === modal.id)!}
           onClose={() => setModal(null)}
-          onSave={(patch) => {
-            update((d) => ({
-              ...d,
-              committees: d.committees.map((c) => (c.id === modal.id ? { ...c, ...patch, isDemo: false } : c)),
-            }));
-            setModal(null);
-            setToast("Committee update ho gayi.");
+          onSave={async (patch) => {
+            const result = await mutate(
+              () => api(`/api/committees/${modal.id}`, {
+                method: "PATCH",
+                body: JSON.stringify({ name: patch.name, qist: patch.qist, startMonth: patch.startMonth }),
+              }),
+              "Committee update ho gayi."
+            );
+            if (result) setModal(null);
           }}
-          onDelete={() => {
+          onDelete={async () => {
             const c = data.committees.find((x) => x.id === modal.id);
             if (!window.confirm(`"${c?.name}" aur is ka saara hisaab delete kar dein? Ye wapas nahi aayega.`)) return;
-            update((d) => ({
-              ...d,
-              committees: d.committees.filter((x) => x.id !== modal.id),
-              payments: d.payments.filter((p) => p.committeeId !== modal.id),
-            }));
-            setModal(null);
-            setView({ type: "home" });
-            setToast("Committee delete ho gayi.");
+            const result = await mutate(
+              () => api(`/api/committees/${modal.id}`, { method: "DELETE" }),
+              "Committee delete ho gayi."
+            );
+            if (result) {
+              setModal(null);
+              setView({ type: "home" });
+            }
           }}
         />
       )}
@@ -345,22 +511,23 @@ export default function CommitteeApp() {
           committee={data.committees.find((c) => c.id === modal.committeeId)!}
           memberId={modal.memberId}
           onClose={() => setModal(null)}
-          onSave={(member) => {
-            update((d) => ({
-              ...d,
-              committees: d.committees.map((c) => {
-                if (c.id !== modal.committeeId) return c;
-                const exists = c.members.some((m) => m.id === member.id);
-                return {
-                  ...c,
-                  isDemo: false,
-                  members: exists ? c.members.map((m) => (m.id === member.id ? member : m)) : [...c.members, member],
-                  payoutOrder: exists ? c.payoutOrder : [...c.payoutOrder, member.id],
-                };
-              }),
-            }));
-            setModal(null);
-            setToast(modal.memberId ? "Member update ho gaya." : `${member.name} committee mein shamil ho gaya/gayi.`);
+          onSave={async (member) => {
+            const result = modal.memberId
+              ? await mutate(
+                  () => api(`/api/members/${modal.memberId}`, {
+                    method: "PATCH",
+                    body: JSON.stringify({ name: member.name, phone: member.phone }),
+                  }),
+                  "Member update ho gaya."
+                )
+              : await mutate(
+                  () => api(`/api/committees/${modal.committeeId}/members`, {
+                    method: "POST",
+                    body: JSON.stringify({ name: member.name, phone: member.phone }),
+                  }),
+                  `${member.name} committee mein shamil ho gaya/gayi.`
+                );
+            if (result) setModal(null);
           }}
         />
       )}
@@ -371,11 +538,20 @@ export default function CommitteeApp() {
           memberId={modal.memberId}
           monthIndex={modal.monthIndex}
           onClose={() => setModal(null)}
-          onSave={(payment) => {
-            update((d) => ({ ...d, payments: [...d.payments, payment] }));
-            setModal(null);
+          onSave={async (payment) => {
             const member = memberById(data.committees.find((c) => c.id === modal.committeeId)!, modal.memberId);
-            setToast(`${member?.name ?? "Member"} ki ${formatRs(payment.amount)} qist likh di gayi.`);
+            const result = await mutate(
+              () => api("/api/payments", {
+                method: "POST",
+                body: JSON.stringify({
+                  committeeId: payment.committeeId, memberId: payment.memberId,
+                  monthIndex: payment.monthIndex, amount: payment.amount,
+                  date: payment.date, note: payment.note || "",
+                }),
+              }),
+              `${member?.name ?? "Member"} ki ${formatRs(payment.amount)} qist likh di gayi.`
+            );
+            if (result) setModal(null);
           }}
         />
       )}
@@ -385,11 +561,17 @@ export default function CommitteeApp() {
           committee={data.committees.find((c) => c.id === modal.committeeId)!}
           memberId={modal.memberId}
           onClose={() => setModal(null)}
-          onDeletePayment={(paymentId) => {
-            update((d) => ({ ...d, payments: d.payments.filter((p) => p.id !== paymentId) }));
-            setToast("Payment entry delete ho gayi.");
+          onDeletePayment={async (paymentId) => {
+            if (!guardWrite()) return;
+            await mutate(
+              () => api(`/api/payments/${paymentId}`, { method: "DELETE" }),
+              "Payment entry delete ho gayi."
+            );
           }}
         />
+      )}
+      {modal?.type === "password" && (
+        <PasswordModal onClose={() => setModal(null)} toast={setToast} />
       )}
 
       {toast && <div className="toast" role="status">{toast}</div>}
@@ -397,14 +579,15 @@ export default function CommitteeApp() {
   );
 }
 
-function CommitteeDetail({ data, committee, selectedMonth, setSelectedMonth, onBack, openModal, update, toast }: {
+function CommitteeDetail({ data, committee, selectedMonth, setSelectedMonth, onBack, openModal, onMoveBaari, onDeleteMember, toast }: {
   data: AppData;
   committee: Committee;
   selectedMonth: number | null;
   setSelectedMonth: (n: number) => void;
   onBack: () => void;
   openModal: (m: Modal) => void;
-  update: (fn: (d: AppData) => AppData) => void;
+  onMoveBaari: (order: string[]) => Promise<void>;
+  onDeleteMember: (member: Member) => Promise<void>;
   toast: (s: string) => void;
 }) {
   const totalMonths = committee.members.length;
@@ -435,10 +618,7 @@ function CommitteeDetail({ data, committee, selectedMonth, setSelectedMonth, onB
     const j = index + dir;
     if (j < 0 || j >= order.length) return;
     [order[index], order[j]] = [order[j], order[index]];
-    update((d) => ({
-      ...d,
-      committees: d.committees.map((c) => (c.id === committee.id ? { ...c, payoutOrder: order, isDemo: false } : c)),
-    }));
+    void onMoveBaari(order);
   };
 
   const deleteMember = (member: Member) => {
@@ -447,16 +627,7 @@ function CommitteeDetail({ data, committee, selectedMonth, setSelectedMonth, onB
       return;
     }
     if (!window.confirm(`${member.name} ko committee se nikal dein? In ki payment entries bhi delete ho jayengi.`)) return;
-    update((d) => ({
-      ...d,
-      committees: d.committees.map((c) =>
-        c.id === committee.id
-          ? { ...c, isDemo: false, members: c.members.filter((m) => m.id !== member.id), payoutOrder: c.payoutOrder.filter((id) => id !== member.id) }
-          : c
-      ),
-      payments: d.payments.filter((p) => !(p.committeeId === committee.id && p.memberId === member.id)),
-    }));
-    toast(`${member.name} committee se nikal gaya/gayi.`);
+    void onDeleteMember(member);
   };
 
   return (
@@ -993,6 +1164,154 @@ function HistoryModal({ data, committee, memberId, onClose, onDeletePayment }: {
       </div>
       <div className="modal-actions">
         <button className="btn btn-primary" onClick={onClose}>Band Karein</button>
+      </div>
+    </ModalShell>
+  );
+}
+
+function AuthScreen({ onDone }: { onDone: (body: { user: UserInfo; data: AppData }) => void }) {
+  const [mode, setMode] = useState<"login" | "signup">("signup");
+  const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [password, setPassword] = useState("");
+  const [wantDemo, setWantDemo] = useState(true);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const submit = async () => {
+    setError("");
+    if (mode === "signup" && name.trim().length < 2) { setError("Apna naam likhein."); return; }
+    if (phone.replace(/\D/g, "").length < 10) { setError("Sahi mobile number likhein, maslan 0300-1234567."); return; }
+    if (password.length < 6) { setError("Password kam se kam 6 harf/number ka rakhein."); return; }
+    setBusy(true);
+    try {
+      const body = mode === "signup"
+        ? await api("/api/auth/signup", {
+            method: "POST",
+            body: JSON.stringify({ name: name.trim(), phone, password, demo: wantDemo }),
+          })
+        : await api("/api/auth/login", {
+            method: "POST",
+            body: JSON.stringify({ phone, password }),
+          });
+      onDone(body);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Kuch masla ho gaya. Dobara try karein.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <main className="app-shell">
+      <div className="wrap">
+        <div className="auth-card card">
+          <h1>{mode === "signup" ? "14 din FREE account banayein" : "Wapas khush aamdeed!"}</h1>
+          <p className="sub">
+            {mode === "signup"
+              ? "Mobile number aur password — bas. Hisaab cloud mein safe rahega, kisi bhi phone se login karein. Demo committee tayyar milegi."
+              : "Apna mobile number aur password likhein, hisaab wahi milega jahan chhora tha."}
+          </p>
+          <div className="auth-tabs" role="tablist" aria-label="Login ya account">
+            <button role="tab" aria-selected={mode === "signup"}
+              className={`month-tab${mode === "signup" ? " active" : ""}`}
+              onClick={() => { setMode("signup"); setError(""); }}>
+              Naya Account
+            </button>
+            <button role="tab" aria-selected={mode === "login"}
+              className={`month-tab${mode === "login" ? " active" : ""}`}
+              onClick={() => { setMode("login"); setError(""); }}>
+              Login
+            </button>
+          </div>
+          {mode === "signup" && (
+            <div className="field">
+              <label htmlFor="a-name">Aap ka naam</label>
+              <input id="a-name" className="input" value={name} autoComplete="name"
+                onChange={(e) => setName(e.target.value)} placeholder="Maslan: Fatima Baji" />
+            </div>
+          )}
+          <div className="field">
+            <label htmlFor="a-phone">Mobile number</label>
+            <input id="a-phone" className="input" type="tel" inputMode="tel" autoComplete="tel"
+              value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="0300-1234567" />
+          </div>
+          <div className="field">
+            <label htmlFor="a-password">Password</label>
+            <input id="a-password" className="input" type="password"
+              autoComplete={mode === "signup" ? "new-password" : "current-password"}
+              value={password} onChange={(e) => setPassword(e.target.value)}
+              placeholder="Kam se kam 6 harf/number"
+              onKeyDown={(e) => { if (e.key === "Enter") void submit(); }} />
+            <p className="hint">Password yaad rakhein — yehi aap ke hisaab ki chaabi hai. Humain bhi nazar nahi aata.</p>
+          </div>
+          {mode === "signup" && (
+            <label className="check-row">
+              <input type="checkbox" checked={wantDemo} onChange={(e) => setWantDemo(e.target.checked)} />
+              <span>Demo committee bhi bana dein taake pehle chala kar dekh sakoon (baad mein delete ho jati hai)</span>
+            </label>
+          )}
+          {error && <p className="auth-error">{error}</p>}
+          <button className="btn btn-primary btn-block" disabled={busy} onClick={submit}>
+            {busy ? "Ek second…" : mode === "signup" ? "Account Banayein — 14 din FREE" : "Login Karein"}
+          </button>
+          <p className="hint" style={{ marginTop: 14, textAlign: "center" }}>
+            Password bhool gaye ya madad chahiye?{" "}
+            <a href={waLink("0335-9635567", "Assalam o Alaikum! CommitteeYaar mein madad chahiye.")} target="_blank" rel="noopener noreferrer" style={{ fontWeight: 800, color: "var(--green-800)" }}>
+              WhatsApp 0335-9635567
+            </a>
+          </p>
+          <p className="hint" style={{ marginTop: 6, textAlign: "center" }}>
+            14 din FREE · Phir Rs. 499/month · Paisa app mein jama nahi hota, ye sirf hisaab ka tool hai.
+          </p>
+        </div>
+      </div>
+    </main>
+  );
+}
+
+function PasswordModal({ onClose, toast }: { onClose: () => void; toast: (s: string) => void }) {
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const submit = async () => {
+    setError("");
+    if (next.length < 6) { setError("Naya password kam se kam 6 harf/number ka rakhein."); return; }
+    setBusy(true);
+    try {
+      await api("/api/auth/change-password", {
+        method: "POST",
+        body: JSON.stringify({ currentPassword: current, newPassword: next }),
+      });
+      toast("Password badal gaya.");
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Password nahi badla. Dobara try karein.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <ModalShell title="Password Badlein" sub="Purana password likh kar naya password rakhein." onClose={onClose}>
+      <div className="field">
+        <label htmlFor="pw-current">Purana password</label>
+        <input id="pw-current" className="input" type="password" autoComplete="current-password"
+          value={current} onChange={(e) => setCurrent(e.target.value)} />
+      </div>
+      <div className="field">
+        <label htmlFor="pw-next">Naya password</label>
+        <input id="pw-next" className="input" type="password" autoComplete="new-password"
+          value={next} onChange={(e) => setNext(e.target.value)} placeholder="Kam se kam 6 harf/number" />
+      </div>
+      {error && <p className="auth-error">{error}</p>}
+      <div className="modal-actions">
+        <button className="btn btn-ghost" onClick={onClose}>Cancel</button>
+        <button className="btn btn-primary" disabled={busy} onClick={submit}>
+          {busy ? "Ek second…" : "Password Badlein"}
+        </button>
       </div>
     </ModalShell>
   );
