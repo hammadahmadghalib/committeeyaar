@@ -70,17 +70,19 @@ Tables khud ban jayengi — Neon mein kuch chalane ki zaroorat nahi.
    **Root Directory = `admin-panel`** rakhein. Project ka naam maslan
    `committeeyaar-admin` — ye link kisi ko na dein, public site par kahin
    nahi lagana.
-2. Admin password ka hash banayein (apne computer par):
-   `cd admin-panel && npm run hash-password -- "ApnaStrongPassword"`
-   Sirf hash wali line copy karein, password khud kahin na likhein.
-3. **Environment Variables** (Production):
-   - `DATABASE_URL` = wohi Neon pooled string
+2. **Environment Variables** (Production) sirf teen:
+   - `DATABASE_URL` = wohi Neon pooled connection string
    - `ADMIN_SESSION_SECRET` = alag lamba random secret
      (`SESSION_SECRET` se mukhtalif)
    - `ADMIN_PHONE` = `03359635567`
-   - `ADMIN_PASSWORD_HASH` = upar banaya gaya hash
-4. Deploy karke admin link par login test karein — dashboard par organizers
-   ki tadaad dikhni chahiye.
+   Password/hash env mein nahi dalna — hash banane ki zaroorat hi nahi.
+3. Deploy karke **foran khud admin link kholein**: pehli dafa setup screen
+   aayegi, admin number + naya password (kam az kam 8 characters, confirm)
+   set karein. Hash database mein save ho jata hai aur setup hamesha ke
+   liye band. **Ye step link share karne se pehle lazmi hai** (admin link
+   waise bhi kabhi share/public nahi karna). Phir dashboard par organizers
+   ki tadaad dikhni chahiye; password baad mein panel ke **Password
+   Badlein** tab se badla ja sakta hai.
 
 ### 4. Roz ka kaam — renew kaise hoga
 
