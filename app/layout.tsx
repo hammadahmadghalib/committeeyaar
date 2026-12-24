@@ -44,7 +44,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               <Link href="/#features" className="header-link">Features</Link>
               <Link href="/#pricing" className="header-link">Price</Link>
               <Link href="/#faq" className="header-link">Sawal Jawab</Link>
-              <Link href="/app" className="btn btn-primary btn-sm">Demo App Kholein</Link>
+              <Link href="/app" className="btn btn-primary btn-sm">App Kholein</Link>
             </nav>
           </div>
         </header>

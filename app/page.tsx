@@ -66,7 +66,7 @@ const features = [
   },
   {
     title: "Backup aap ke paas",
-    text: "Poora hisaab ek file mein download karke rakh lein. Phone badle to file se wapas load kar lein — register gum honay wala dar khatam.",
+    text: "Hisaab cloud mein safe rehta hai — phone badle ya gum ho jaye, naye phone par login karke poora hisaab wapas. Backup file bhi download ho jati hai.",
     d: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4 M7 10l5 5 5-5 M12 15V3",
   },
 ];
@@ -78,7 +78,7 @@ const faqs = [
   },
   {
     q: "Main committee chalati hoon, kya ye mere liye hai?",
-    a: "Bilkul, ye app khaas tor par committee chalane walay ke liye bani hai — mohalla, office ya family committee. Members ko kuch install nahi karna, sirf aap ke phone par hisaab rehta hai aur reminder WhatsApp par jata hai.",
+    a: "Bilkul, ye app khaas tor par committee chalane walay ke liye bani hai — mohalla, office ya family committee. Members ko kuch install nahi karna — aap apne account se hisaab rakhti/rakhte hain (kisi bhi phone se login), aur reminder WhatsApp par jata hai.",
   },
   {
     q: "14 din free ke baad kya hoga?",
@@ -94,7 +94,7 @@ const faqs = [
   },
   {
     q: "Demo kaisay milega?",
-    a: "Upar \"Demo App Kholein\" dabayein — demo committee pehle se bani hui milegi, khud chala kar dekhein. Ya WhatsApp par DEMO likh kar bhejein, hum samjha dein ge.",
+    a: "Upar \"14 din FREE Shuru Karein\" dabayein, mobile number se account banayein — demo committee tayyar milegi, khud chala kar dekhein. Ya WhatsApp par DEMO likh kar bhejein, hum samjha dein ge.",
   },
 ];
 
@@ -114,7 +114,7 @@ export default function LandingPage() {
               Aur pending member ko WhatsApp reminder sirf ek tap par.
             </p>
             <div className="hero-cta">
-              <Link href="/app" className="btn btn-primary btn-lg">Demo App Kholein</Link>
+              <Link href="/app" className="btn btn-primary btn-lg">14 din FREE Shuru Karein</Link>
               <a href={demoWaLink()} target="_blank" rel="noopener noreferrer" className="btn btn-wa btn-lg">
                 WhatsApp par DEMO mangein
               </a>
@@ -240,7 +240,7 @@ export default function LandingPage() {
               WhatsApp par DEMO likhein
             </a>
             <p style={{ marginTop: 12, color: "var(--muted)", fontSize: "0.9rem" }}>
-              Ya pehle <Link href="/app" style={{ color: "var(--green-800)", fontWeight: 800 }}>demo app khud chala kar dekhein</Link> — koi signup nahi.
+              Ya pehle <Link href="/app" style={{ color: "var(--green-800)", fontWeight: 800 }}>free account bana kar demo committee chala kar dekhein</Link> — sirf mobile number chahiye.
             </p>
           </article>
         </div>
@@ -272,7 +272,7 @@ export default function LandingPage() {
             </p>
             <div style={{ display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap" }}>
               <Link href="/app" className="btn btn-lg" style={{ background: "#fff", color: "var(--green-900)" }}>
-                Demo App Kholein
+                14 din FREE Shuru Karein
               </Link>
               <a href={demoWaLink()} target="_blank" rel="noopener noreferrer" className="btn btn-wa btn-lg">
                 WhatsApp: 0335-9635567
